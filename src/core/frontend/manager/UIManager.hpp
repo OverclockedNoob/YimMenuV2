@@ -12,6 +12,7 @@ namespace YimMenu
 		Modern,
 		ModernV,
 		Modular,
+		Dashboard,
 	};
 
 	class UIManager

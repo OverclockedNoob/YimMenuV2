@@ -3,7 +3,8 @@
 #include "core/commands/Command.hpp"
 #include "core/commands/FloatCommand.hpp"
 #include "core/frontend/manager/styles/Themes.hpp"
-#include <regex>
+
+#include <cctype>
 
 namespace YimMenu
 {
@@ -21,25 +22,40 @@ namespace YimMenu
 		return full;
 	}();
 
-	static std::string PrettyPrintLabel(const std::string& raw)
+	static std::string PrettyPrintLabel(std::string_view raw)
 	{
-		std::string out = raw;
-		if (out.size() > 2 && out.compare(out.size() - 2, 2, "_X") == 0)
-			out.replace(out.size() - 2, 2, " Horizontal");
-		else if (out.size() > 2 && out.compare(out.size() - 2, 2, "_Y") == 0)
-			out.replace(out.size() - 2, 2, " Vertical");
-
-		std::string spaced;
-		spaced.reserve(out.size() + 10);
-		for (size_t i = 0; i < out.size(); ++i)
+		std::string_view label = raw;
+		std::string_view axisLabel;
+		if (raw.size() > 2 && raw[raw.size() - 2] == '_')
 		{
-			if (i > 0 && isupper(out[i]) && islower(out[i - 1]))
-				spaced += ' ';
-			spaced += out[i];
+			if (raw.back() == 'X')
+			{
+				label = raw.substr(0, raw.size() - 2);
+				axisLabel = "Horizontal";
+			}
+			else if (raw.back() == 'Y')
+			{
+				label = raw.substr(0, raw.size() - 2);
+				axisLabel = "Vertical";
+			}
 		}
 
-		std::regex uscore_re("_");
-		spaced = std::regex_replace(spaced, uscore_re, " ");
+		std::string spaced;
+		spaced.reserve(raw.size() + 10);
+		for (std::size_t i = 0; i < label.size(); ++i)
+		{
+			const auto current = static_cast<unsigned char>(label[i]);
+			if (i > 0 && std::isupper(current) && std::islower(static_cast<unsigned char>(label[i - 1])))
+				spaced.push_back(' ');
+			spaced.push_back(label[i] == '_' ? ' ' : label[i]);
+		}
+
+		if (!axisLabel.empty())
+		{
+			if (!spaced.empty())
+				spaced.push_back(' ');
+			spaced.append(axisLabel.data(), axisLabel.size());
+		}
 
 		return spaced;
 	}

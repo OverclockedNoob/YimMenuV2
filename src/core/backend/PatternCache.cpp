@@ -27,15 +27,28 @@ namespace YimMenu
 		if (file.Exists())
 		{
 			std::ifstream stream(file.Path(), std::ios_base::binary);
-			while (!stream.eof())
+			if (!stream)
 			{
-				std::uint64_t hash;
-				int offset;
+				LOG(WARNING) << "Could not read pattern cache; starting with an empty cache";
+			}
+			else
+			{
+				while (stream.peek() != std::ifstream::traits_type::eof())
+				{
+					std::uint64_t hash{};
+					int offset{};
 
-				stream.read(reinterpret_cast<char*>(&hash), sizeof(hash));
-				stream.read(reinterpret_cast<char*>(&offset), sizeof(offset));
+					if (!stream.read(reinterpret_cast<char*>(&hash), sizeof(hash))
+					    || !stream.read(reinterpret_cast<char*>(&offset), sizeof(offset))
+					    || offset < 0)
+					{
+						LOG(WARNING) << "Pattern cache is truncated or invalid; discarding cached offsets";
+					m_Data.clear();
+					break;
+					}
 
-				m_Data.emplace(hash, offset);
+					m_Data.emplace(hash, offset);
+				}
 			}
 		}
 

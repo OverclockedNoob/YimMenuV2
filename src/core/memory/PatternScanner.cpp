@@ -4,6 +4,7 @@
 #include "ModuleMgr.hpp"
 #include "core/backend/PatternCache.hpp"
 
+#include <algorithm>
 #include <future>
 
 namespace YimMenu
@@ -21,27 +22,42 @@ namespace YimMenu
 
 		bool scanSuccess = true;
 
-		if (!ModuleMgr.IsManualMapped())
+		if (!ModuleMgr.IsManualMapped() && !m_Patterns.empty())
 		{
+			// A bounded worker set avoids creating one operating-system thread per signature.
+			const auto hardwareThreads = std::max(1U, std::thread::hardware_concurrency());
+			const auto workerLimit = std::min(8U, hardwareThreads);
+			const auto workerCount = std::min<std::size_t>(m_Patterns.size(), workerLimit);
+			std::atomic<std::size_t> nextPattern{};
 			std::vector<std::future<bool>> jobs;
-			for (const auto& [pattern, func] : m_Patterns)
+			jobs.reserve(workerCount);
+
+			for (std::size_t worker = 0; worker < workerCount; ++worker)
 			{
-				jobs.emplace_back(std::async(&PatternScanner::ScanInternal, this, pattern, func));
+				jobs.emplace_back(std::async(std::launch::async, [this, &nextPattern] {
+					bool workerSuccess = true;
+					while (true)
+					{
+						const auto index = nextPattern.fetch_add(1, std::memory_order_relaxed);
+						if (index >= m_Patterns.size())
+							break;
+
+						const auto& [pattern, func] = m_Patterns[index];
+						if (!ScanInternal(pattern, func))
+							workerSuccess = false;
+					}
+					return workerSuccess;
+				}));
 			}
 
 			for (auto& job : jobs)
-			{
-				job.wait();
-
-				if (scanSuccess)
-					scanSuccess = job.get();
-			}
+				scanSuccess &= job.get();
 		}
 		else
 		{
-			// spawning threads seems to throw STATUS_THREADPOOL_FREE_LIBRARY_ON_COMPLETION_FAILED when manual mapping
+			// Spawning threads can fail while manually mapped, so scan those modules serially.
 			for (const auto& [pattern, func] : m_Patterns)
-				scanSuccess = scanSuccess && PatternScanner::ScanInternal(pattern, func);
+				scanSuccess = scanSuccess && ScanInternal(pattern, func);
 		}
 
 		return scanSuccess;
@@ -53,12 +69,34 @@ namespace YimMenu
 
 		if (PatternCache::IsInitialized())
 		{
-			auto offset = PatternCache::GetCachedOffset(pattern->Hash().Update(m_Module->Size()));
-			if (offset.has_value())
+			const auto cacheHash = pattern->Hash().Update(m_Module->Size());
+			const auto offset = PatternCache::GetCachedOffset(cacheHash);
+			if (offset.has_value() && offset.value() >= 0)
 			{
-				LOGF(INFO, "Using cached pattern [{}] : [{:X}] [Hash(): {:X}]", pattern->Name(), m_Module->Base() + offset.value(), pattern->Hash().Update(m_Module->Size()).m_Hash);
-				std::invoke(func, m_Module->Base() + offset.value());
-				return true;
+				const auto cachedOffset = static_cast<std::uintptr_t>(offset.value());
+				if (cachedOffset <= m_Module->Size() && signature.size() <= m_Module->Size() - cachedOffset)
+				{
+					const auto cachedAddress = m_Module->Base() + cachedOffset;
+					const auto* cachedBytes = reinterpret_cast<const std::uint8_t*>(cachedAddress);
+					bool cachedPatternMatches = true;
+					for (std::size_t index = 0; index < signature.size(); ++index)
+					{
+						if (signature[index] && signature[index].value() != cachedBytes[index])
+						{
+							cachedPatternMatches = false;
+							break;
+						}
+					}
+
+					if (cachedPatternMatches)
+					{
+						LOGF(INFO, "Using cached pattern [{}] : [{:X}] [Hash(): {:X}]", pattern->Name(), cachedAddress, cacheHash.m_Hash);
+						std::invoke(func, cachedAddress);
+						return true;
+					}
+				}
+
+				LOGF(WARNING, "Cached pattern [{}] is stale or out of bounds; rescanning", pattern->Name());
 			}
 		}
 
@@ -74,6 +112,7 @@ namespace YimMenu
 				if (signature[instructionIdx] && signature[instructionIdx].value() != instruction[instructionIdx])
 				{
 					found = false;
+					break;
 				}
 			}
 

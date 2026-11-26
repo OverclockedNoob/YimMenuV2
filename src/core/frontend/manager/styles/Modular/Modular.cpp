@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <map>
 #include "game/pointers/Pointers.hpp"
 #include "game/frontend/Menu.hpp"
 #include "core/frontend/manager/UIManager.hpp"
@@ -20,11 +21,14 @@ namespace YimMenu
 		const float topOffset = 25.0f;
 		const float defaultWidth = 80.0f;
 		const float defaultHeight = 80.0f;
+		static std::map<std::string, std::string, std::less<>> windowIds;
 
 		for (size_t i = 0; i < submenus.size(); ++i)
 		{
 			auto& submenu = submenus[i];
-			std::string windowId = "NavItem_" + submenu->m_Name;
+			auto [windowId, inserted] = windowIds.try_emplace(submenu->m_Name);
+			if (inserted)
+				windowId->second = "NavItem_" + submenu->m_Name;
 
 			ImVec2 startPos(leftOffset, topOffset + i * (defaultHeight + bubblePadding));
 			ImVec2 defaultSize(defaultWidth, defaultHeight);
@@ -34,7 +38,7 @@ namespace YimMenu
 			ImGui::SetNextWindowSizeConstraints(ImVec2(60, 80), ImVec2(200, 200));
 			ImGui::SetNextWindowBgAlpha(0.0f); // Transparent background
 
-			if (ImGui::Begin(windowId.c_str(), nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar))
+			if (ImGui::Begin(windowId->second.c_str(), nullptr, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar))
 			{
 				ImVec2 winPos = ImGui::GetWindowPos();
 				ImVec2 winSize = ImGui::GetWindowSize();
@@ -50,7 +54,7 @@ namespace YimMenu
 				ImVec2 bubblePos(winPos.x + (winSize.x - bubbleSize.x) / 2, winPos.y + 10);
 
 				ImGui::SetCursorScreenPos(bubblePos);
-				ImGui::InvisibleButton(("##bubble_" + submenu->m_Name).c_str(), bubbleSize);
+				ImGui::InvisibleButton("##bubble", bubbleSize);
 				bool hovered = ImGui::IsItemHovered();
 				bool clicked = ImGui::IsItemClicked();
 

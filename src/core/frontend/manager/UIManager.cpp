@@ -9,7 +9,8 @@ namespace YimMenu::Features
 		{0, "Classic"},
 		{1, "Modern"},
 		{2, "Modern (Vertical)"},
-	    {3, "Modern (Modular)"},
+		{3, "Modern (Modular)"},
+		{4, "Modern (Dashboard)"},
 	};
 
 	// Expose as global reference so other code can use it
@@ -18,7 +19,7 @@ namespace YimMenu::Features
 		"UI Style",
 		"Choose the UI style",
 		g_StyleOptions,
-		0};
+		static_cast<int>(UITheme::Dashboard)};
 }
 
 namespace YimMenu
@@ -62,6 +63,9 @@ namespace YimMenu
 			break;
 		case UITheme::Modular:
 			RenderModularTheme();
+			break;
+		case UITheme::Dashboard:
+			RenderDashboardTheme();
 			break;
 		default:
 			RenderClassicTheme(); // Default theme
